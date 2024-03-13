@@ -1,6 +1,7 @@
 ﻿using Microsoft.SqlServer.Server;
 using System;
 using System.Data.SqlTypes;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http;
 using System.Net.Security;
@@ -8,6 +9,7 @@ using System.Threading;
 using System.Security.Cryptography.X509Certificates;
 using System.IO;
 using System.Text;
+using System.Linq;
 
 /// <summary>
 /// Provides CURL-like functionalities in T-SQL code.
@@ -28,11 +30,20 @@ public partial class Curl
 
     [SqlFunction]
     [return: SqlFacet(MaxSize = -1)]
-    public static SqlChars GetSSL(SqlChars H, SqlChars url)
+    public static SqlChars GetEncodingFree(SqlChars H, SqlChars url)
+    {
+        var client = new WebClient();
+        AddHeader(H, client);
+        return new SqlChars(client.DownloadString(Uri.EscapeUriString(url.ToSqlString().Value)).ToCharArray());
+    }
+
+    [SqlFunction]
+    [return: SqlFacet(MaxSize = -1)]
+    public static SqlBytes GetVarbinSSL(SqlChars H, SqlChars url)
     {
         Uri address = new Uri(url.ToSqlString().Value);
         if (address.Scheme.ToLower().Contains("https"))
-        {            
+        {
             ServicePointManager.ServerCertificateValidationCallback += ValidateRemoteCertificate;
             ServicePointManager.ServerCertificateValidationCallback += new RemoteCertificateValidationCallback(ValidateRemoteCertificate);
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Ssl3 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
@@ -50,19 +61,28 @@ public partial class Curl
             request.Proxy = new WebProxy(proxyUri);
             request.Proxy.Credentials = System.Net.CredentialCache.DefaultNetworkCredentials;
         }
-
-        String result = String.Empty;
+        request.Timeout = 3000;
+        MemoryStream memoryStream = new MemoryStream();
+        byte[] buffer = new byte[1024];
         using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
         {
-            Stream dataStream = response.GetResponseStream();
-            StreamReader reader = new StreamReader(dataStream);
-            result = reader.ReadToEnd();
-            reader.Close();
-            dataStream.Close();
+            int size = 0;
+            using (Stream input = response.GetResponseStream())
+            {
+                size = input.Read(buffer, 0, buffer.Length);
+                while (size > 0) {
+                    memoryStream.Write(buffer,0,size);
+                    size = input.Read(buffer, 0, buffer.Length);
+                }
+            }
         }
-        return new SqlChars(result);
+        SqlBytes result = new SqlBytes(memoryStream.ToArray());
+        if (memoryStream != null) { memoryStream.Close(); } 
+        
+        return result;
     }
 
+    
   [SqlProcedure]
    public static void GetRex(SqlChars H, SqlChars url, out SqlString response, out int httpStatusCode, out SqlString httpStatusDescription)
   {
@@ -105,15 +125,15 @@ public partial class Curl
       response = result.ToSqlString();
   }
    [SqlProcedure]
-   public static void GetRexSSL(SqlChars H, SqlChars url, out SqlString response, out int httpStatusCode, out SqlString httpStatusDescription)
+   public static void GetVarbinRexSSL(SqlChars H, SqlChars url, out SqlBytes response, out int httpStatusCode, out SqlString httpStatusDescription)
     {
-        SqlChars result = new SqlChars("");
+        SqlBytes result = new SqlBytes();
         httpStatusCode = 200;
         httpStatusDescription = "Success";
-        response = result.ToSqlString();
+        response = result;
         try
         {
-            result = GetSSL(H, url);
+            result = GetVarbinSSL(H, url);
         }
         catch (WebException wex)
         {
@@ -134,18 +154,16 @@ public partial class Curl
                         numBytesToRead -= n;
                     }
                     numBytesToRead = bytes.Length;
-                    string responsefromServer = System.Text.Encoding.UTF8.GetString(bytes);
-
-                    result = new SqlChars(responsefromServer.ToCharArray());
+                    result = new SqlBytes(bytes);
                     httpStatusCode = (int)((HttpWebResponse)wex.Response).StatusCode;
                     httpStatusDescription = ((HttpWebResponse)wex.Response).StatusDescription;
                 }
             }
         }
         if (result != null)
-            response = result.ToSqlString();
+            response = result;
     }
-
+   
     [SqlProcedure]
     public static void PostEx(SqlChars H, SqlChars d, SqlChars url, out SqlString response )
     {
