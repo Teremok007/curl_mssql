@@ -18,14 +18,57 @@ public partial class Curl
     static readonly int RETRY_COUNT = 3;
     static readonly int DELAY_ON_ERROR = 50;
 
+    /// <summary>Simultaneous connections to one host (the .NET Framework default is 2).</summary>
+    const int CONNECTION_LIMIT = 20;
+
+    /// <summary>Timeout of POST/PUT/PATCH/DELETE, ms (the .NET default is 100 s).</summary>
+    const int SEND_TIMEOUT_MS = 30000;
+
+    /// <summary>
+    /// The system proxy of the SQL Server service account, read once per AppDomain
+    /// (it used to be read again on every call). It keeps its auto-detected (WPAD) settings,
+    /// so a change of proxy settings takes effect after the AppDomain is reloaded.
+    /// </summary>
+    static readonly IWebProxy SystemProxy;
+
     /// <summary>
     /// Runs once per AppDomain: registers the certificate callback a single time
-    /// (it used to be added again on every HTTPS call) and enables TLS 1.0-1.2.
+    /// (it used to be added again on every HTTPS call), enables TLS 1.0-1.2,
+    /// allows CONNECTION_LIMIT connections per host instead of 2, turns off
+    /// "Expect: 100-continue" (a wait of up to 350 ms before every POST body)
+    /// and reads the system proxy.
     /// </summary>
     static Curl()
     {
         ServicePointManager.ServerCertificateValidationCallback += ValidateRemoteCertificate;
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
+        ServicePointManager.DefaultConnectionLimit = CONNECTION_LIMIT;
+        ServicePointManager.Expect100Continue = false;
+        SystemProxy = WebRequest.GetSystemWebProxy();
+    }
+
+    /// <summary>
+    /// WebClient with a timeout: Timeout covers connecting, sending and waiting for the response,
+    /// ReadWriteTimeout covers reading and writing the body (its .NET default is 300 s).
+    /// </summary>
+    private class TimeoutWebClient : WebClient
+    {
+        readonly int timeoutMs;
+
+        public TimeoutWebClient(int timeoutMs)
+        {
+            this.timeoutMs = timeoutMs;
+        }
+
+        protected override WebRequest GetWebRequest(Uri address)
+        {
+            WebRequest request = base.GetWebRequest(address);
+            request.Timeout = timeoutMs;
+            var http = request as HttpWebRequest;
+            if (http != null)
+                http.ReadWriteTimeout = timeoutMs;
+            return request;
+        }
     }
 
     /// <summary>
@@ -73,11 +116,10 @@ public partial class Curl
         request.Method = "GET";
         AddHeader2(H, request);
 
-        IWebProxy systemProxy = WebRequest.GetSystemWebProxy();
-        if (!systemProxy.IsBypassed(address))
+        if (!SystemProxy.IsBypassed(address))
         {
             request.Credentials = CredentialCache.DefaultNetworkCredentials;
-            request.Proxy = new WebProxy(systemProxy.GetProxy(address));
+            request.Proxy = new WebProxy(SystemProxy.GetProxy(address));
             request.Proxy.Credentials = CredentialCache.DefaultNetworkCredentials;
         }
         request.Timeout = 3000;
@@ -199,7 +241,7 @@ public partial class Curl
         response = "";
         if (d.IsNull)
             throw new ArgumentException("You must specify data that will be sent to the endpoint", "@d");
-        using (var client = new WebClient())
+        using (var client = new TimeoutWebClient(SEND_TIMEOUT_MS))
         {
             AddHeader(H, client);
             for (int attempt = 1; attempt <= RETRY_COUNT; attempt++)
@@ -275,7 +317,7 @@ public partial class Curl
         if (address.Scheme == Uri.UriSchemeHttps)
             SqlContext.Pipe.Send("Secure Http request.");
 
-        using (var client = new WebClient())
+        using (var client = new TimeoutWebClient(SEND_TIMEOUT_MS))
         {
             AddHeader(H, client);
             client.Headers["User-Agent"] = USER_AGENT;
@@ -283,11 +325,10 @@ public partial class Curl
             if (d.IsNull)
                 throw new ArgumentException("You must specify data that will be sent to the endpoint", "@d");
 
-            IWebProxy systemProxy = WebRequest.GetSystemWebProxy();
-            if (!systemProxy.IsBypassed(address))
+            if (!SystemProxy.IsBypassed(address))
             {
                 client.Credentials = CredentialCache.DefaultCredentials;
-                client.Proxy = new WebProxy(systemProxy.GetProxy(address));
+                client.Proxy = new WebProxy(SystemProxy.GetProxy(address));
                 client.Proxy.Credentials = CredentialCache.DefaultCredentials;
             }
 

@@ -27,7 +27,7 @@ SELECT @code AS code, @descr AS descr, @resp AS response;
 DECLARE @file VARBINARY(MAX) = CURL.XGETVARBINSSL(NULL, N'https://example.com/file.pdf');
 
 -- Какая сборка установлена в этой базе
-SELECT CURL.XVERSION();   -- например, 'SqlClrCurl7 1.0.0.7'
+SELECT CURL.XVERSION();   -- например, 'SqlClrCurl8 1.0.0.8'
 ```
 
 ## Параметры
@@ -96,9 +96,21 @@ SELECT CURL.XVERSION();   -- например, 'SqlClrCurl7 1.0.0.7'
   `Content-Type`. `Accept`, `User-Agent`, `Referer`, `Host` и подобные вызовут ошибку.
 - **Прокси.** `XGETVARBINSSL`, `XGETVarbinRexSSL` и POST/PUT/PATCH/DELETE (кроме `XPOSTWITHRETRY*`) используют системный
   прокси учётной записи службы SQL Server с её учётными данными. `XGET`, `XGETEncodingFree` и `XPOSTWITHRETRY*` прокси не используют.
+  Настройки системного прокси читаются один раз при загрузке сборки: после их изменения сборку нужно перезагрузить
+  (например, переустановить скрипт или перезапустить SQL Server).
 - **User-Agent.** POST/PUT/PATCH/DELETE (кроме `XPOSTWITHRETRY*`) отправляют фиксированный User-Agent Firefox.
 - **Сообщения.** При HTTPS-запросах через POST/PUT/PATCH/DELETE выводится сообщение `Secure Http request.`
-- **Таймауты.** `XGETVARBINSSL` и `XGETVarbinRexSSL` — 3 секунды, остальные — 100 секунд (значение .NET по умолчанию).
+- **Таймауты.** POST/PUT/PATCH/DELETE, включая `XPOSTWITHRETRY*`, — 30 секунд на соединение, отправку и ожидание
+  ответа, и столько же на чтение ответа. `XGETVARBINSSL` и `XGETVarbinRexSSL` — 3 секунды. `XGET`, `XGETEncodingFree`
+  и `XGETREX` — 100 секунд (значение .NET по умолчанию). Таймаут команды у вызывающей стороны (приложения, задания)
+  должен быть **больше** этих значений: если SQL Server прервёт сеанс посреди HTTP-запроса, он может выгрузить сборку
+  целиком (`AppDomain ... was unloaded by escalation policy`), и упадут все запросы, которые в ней шли.
+- **Одновременные соединения.** До 20 одновременных соединений с одним сервером (по умолчанию в .NET Framework — 2).
+  Все сеансы базы делят эти соединения: запросы сверх лимита ждут в очереди, и это ожидание входит в таймаут.
+  Через прокси лимит считается на сам прокси, то есть общий для всех адресов.
+- **Без `Expect: 100-continue`.** POST/PUT/PATCH/DELETE отправляют тело сразу, не ожидая ответа `100 Continue`.
+- **Повторы `XPOSTWITHRETRY*`.** Повтор после таймаута может создать дубль: сервер мог успеть выполнить первый запрос.
+  Для запросов, которые что-то создают (например, ТТН), используйте `XPOSTREX` и решайте о повторе сами.
 - **Запрос блокирует сеанс.** Пока идёт HTTP-запрос, сеанс SQL Server ждёт. Не вызывайте эти процедуры внутри
   транзакций, которые держат блокировки.
 
@@ -110,14 +122,14 @@ Visual Studio: открыть `SqlClrCurl.sln`, конфигурация **Relea
 & "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" SqlClrCurl.sln /t:Rebuild /p:Configuration=Release
 ```
 
-Результат: `bin\Release\SqlClrCurl7.dll`.
+Результат: `bin\Release\SqlClrCurl8.dll`.
 
 Сборка детерминированная (`<Deterministic>true</Deterministic>`): из одного и того же кода всегда получается
 побайтно одинаковая DLL с тем же хэшем. Поэтому пересборка без изменений не добавляет на сервер новый доверенный хэш.
 
 ### Новая версия
 
-Каждая версия получает своё имя файла (`SqlClrCurl5`, `SqlClrCurl6`, `SqlClrCurl7`, …). Для новой версии поменяйте:
+Каждая версия получает своё имя файла (`SqlClrCurl5`, `SqlClrCurl6`, `SqlClrCurl7`, `SqlClrCurl8`, …). Для новой версии поменяйте:
 
 1. `<AssemblyName>` в [SqlClrCurl.csproj](SqlClrCurl.csproj);
 2. `AssemblyTitle`, `AssemblyVersion` и `AssemblyFileVersion` в [Properties/AssemblyInfo.cs](Properties/AssemblyInfo.cs);
@@ -127,7 +139,7 @@ Visual Studio: открыть `SqlClrCurl.sln`, конфигурация **Relea
 
 ## Установка
 
-1. Скопировать `bin\Release\SqlClrCurl7.dll` в `\\192.168.101.36\Files2\DLL\`.
+1. Скопировать `bin\Release\SqlClrCurl8.dll` в `\\192.168.101.36\Files2\DLL\`.
 2. В **каждой** базе, где нужна схема `CURL`, выполнить `USE <база>;` и запустить `SqlClrCurl.sql`.
    Запускать должен **sysadmin**.
 3. Проверить: `SELECT CURL.XVERSION();`
