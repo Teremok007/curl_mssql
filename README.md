@@ -139,7 +139,7 @@ Visual Studio: открыть `SqlClrCurl.sln`, конфигурация **Relea
 
 ## Установка
 
-1. Скопировать `bin\Release\SqlClrCurl8.dll` в `\\192.168.101.36\Files2\DLL\`.
+1. Скопировать `bin\Release\SqlClrCurl8.dll` в `\\10.7.101.94\Files\DLL\`.
 2. В **каждой** базе, где нужна схема `CURL`, выполнить `USE <база>;` и запустить `SqlClrCurl.sql`.
    Запускать должен **sysadmin**.
 3. Проверить: `SELECT CURL.XVERSION();`

@@ -52,10 +52,10 @@ GO
 --Old hashes are NOT removed here, because other databases may still run an older build.
 DECLARE @hash VARBINARY(64);
 SELECT @hash = HASHBYTES('SHA2_512', BulkColumn)
-FROM OPENROWSET(BULK '\\192.168.101.36\Files2\DLL\SqlClrCurl8.dll', SINGLE_BLOB) AS dll;
+FROM OPENROWSET(BULK '\\10.7.101.94\Files\DLL\SqlClrCurl8.dll', SINGLE_BLOB) AS dll;
 
 IF @hash IS NULL
-    THROW 50000, 'Cannot read \\192.168.101.36\Files2\DLL\SqlClrCurl8.dll to compute its hash.', 1;
+    THROW 50000, 'Cannot read \\10.7.101.94\Files\DLL\SqlClrCurl8.dll to compute its hash.', 1;
 
 IF NOT EXISTS (SELECT 1 FROM sys.trusted_assemblies WHERE hash = @hash)
 BEGIN
@@ -65,7 +65,7 @@ END
 GO
 
 CREATE ASSEMBLY SqlClrCurl
-FROM '\\192.168.101.36\Files2\DLL\SqlClrCurl8.dll'
+FROM '\\10.7.101.94\Files\DLL\SqlClrCurl8.dll'
 WITH PERMISSION_SET = UNSAFE ;
 GO
 
