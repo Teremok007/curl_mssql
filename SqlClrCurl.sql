@@ -1,4 +1,10 @@
-﻿-- Installs (or updates) the CURL schema in the CURRENT database: run it once in every database that needs it
+﻿-- Для просмотра 
+--select * from sys.trusted_assemblies
+
+-- Для удаления н енужного ХЕШа
+--EXEC sys.sp_drop_trusted_assembly @hash = 0xBFF...
+
+-- Installs (or updates) the CURL schema in the CURRENT database: run it once in every database that needs it
 -- (USE <database>; first). Must be run by a sysadmin: it adds a server-wide trusted assembly hash.
 
 -- Enable CLR
