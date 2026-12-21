@@ -21,13 +21,18 @@ public partial class Curl
     /// <summary>Simultaneous connections to one host (the .NET Framework default is 2).</summary>
     const int CONNECTION_LIMIT = 20;
 
-    /// <summary>Timeout of POST/PUT/PATCH/DELETE, ms (the .NET default is 100 s).</summary>
+    /// <summary>
+    /// Timeout of POST/PUT/PATCH/DELETE, ms (the .NET default is 100 s). Applied separately to
+    /// connecting/sending, to waiting for the response and to each body read/write,
+    /// so a single request usually ends within ~3x this value (see README, "Таймауты").
+    /// </summary>
     const int SEND_TIMEOUT_MS = 30000;
 
     /// <summary>
     /// The system proxy of the SQL Server service account, read once per AppDomain
     /// (it used to be read again on every call). It keeps its auto-detected (WPAD) settings,
     /// so a change of proxy settings takes effect after the AppDomain is reloaded.
+    /// null if it could not be read: requests then go without this explicit proxy setup.
     /// </summary>
     static readonly IWebProxy SystemProxy;
 
@@ -44,7 +49,32 @@ public partial class Curl
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
         ServicePointManager.DefaultConnectionLimit = CONNECTION_LIMIT;
         ServicePointManager.Expect100Continue = false;
-        SystemProxy = WebRequest.GetSystemWebProxy();
+        SystemProxy = ReadSystemProxy();
+    }
+
+    /// <summary>
+    /// An exception in the static constructor would break the whole assembly
+    /// (every function fails with TypeInitializationException until the AppDomain is reloaded),
+    /// so a failure to read the proxy only turns the explicit proxy setup off.
+    /// </summary>
+    private static IWebProxy ReadSystemProxy()
+    {
+        try
+        {
+            return WebRequest.GetSystemWebProxy();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The system proxy for this address, or null if there is none or it is bypassed.</summary>
+    private static Uri GetProxyFor(Uri address)
+    {
+        if (SystemProxy == null || SystemProxy.IsBypassed(address))
+            return null;
+        return SystemProxy.GetProxy(address);
     }
 
     /// <summary>
@@ -116,10 +146,11 @@ public partial class Curl
         request.Method = "GET";
         AddHeader2(H, request);
 
-        if (!SystemProxy.IsBypassed(address))
+        Uri proxyUri = GetProxyFor(address);
+        if (proxyUri != null)
         {
             request.Credentials = CredentialCache.DefaultNetworkCredentials;
-            request.Proxy = new WebProxy(SystemProxy.GetProxy(address));
+            request.Proxy = new WebProxy(proxyUri);
             request.Proxy.Credentials = CredentialCache.DefaultNetworkCredentials;
         }
         request.Timeout = 3000;
@@ -325,10 +356,11 @@ public partial class Curl
             if (d.IsNull)
                 throw new ArgumentException("You must specify data that will be sent to the endpoint", "@d");
 
-            if (!SystemProxy.IsBypassed(address))
+            Uri proxyUri = GetProxyFor(address);
+            if (proxyUri != null)
             {
                 client.Credentials = CredentialCache.DefaultCredentials;
-                client.Proxy = new WebProxy(SystemProxy.GetProxy(address));
+                client.Proxy = new WebProxy(proxyUri);
                 client.Proxy.Credentials = CredentialCache.DefaultCredentials;
             }
 
