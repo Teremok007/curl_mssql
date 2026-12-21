@@ -1,4 +1,6 @@
-﻿
+﻿-- Installs (or updates) the CURL schema in the CURRENT database: run it once in every database that needs it
+-- (USE <database>; first). Must be run by a sysadmin: it adds a server-wide trusted assembly hash.
+
 -- Enable CLR
 sp_configure 'clr enabled', 1;
 RECONFIGURE WITH OVERRIDE;
@@ -9,9 +11,9 @@ DROP FUNCTION IF EXISTS CURL.XGET
 GO
 DROP FUNCTION IF EXISTS CURL.XGETEncodingFree
 GO
-DROP FUNCTION IF EXISTS CURL.GetVarbinSSL
+DROP FUNCTION IF EXISTS CURL.XGETVARBINSSL
 GO
-DROP FUNCTION IF EXISTS CURL.XGETVarbinRexSSL
+DROP PROCEDURE IF EXISTS CURL.XGETVarbinRexSSL
 GO
 DROP PROCEDURE IF EXISTS CURL.XGETREX
 GO
@@ -20,6 +22,12 @@ GO
 DROP PROCEDURE IF EXISTS CURL.XPOSTEX
 GO
 DROP PROCEDURE IF EXISTS CURL.XPOSTREX
+GO
+DROP PROCEDURE IF EXISTS CURL.XPOSTNOCODING
+GO
+DROP PROCEDURE IF EXISTS CURL.XPOSTWITHRETRY
+GO
+DROP PROCEDURE IF EXISTS CURL.XPOSTWITHRETRYEX
 GO
 DROP PROCEDURE IF EXISTS CURL.XPUTEX
 GO
@@ -35,16 +43,33 @@ DROP PROCEDURE IF EXISTS CURL.XDELETEREX
 GO
 DROP ASSEMBLY IF EXISTS SqlClrCurl;
 GO
---ALTER DATABASE GATEWAY SET TRUSTWORTHY ON
+
+--Trust the assembly by its SHA2_512 hash. 'clr strict security' (SQL Server 2017+) loads only trusted assemblies,
+--and this one is not signed. With the hash the database does not need TRUSTWORTHY ON.
+--sys.trusted_assemblies is server-wide: one hash serves every database on this server that has the same DLL.
+--Old hashes are NOT removed here, because other databases may still run an older build.
+DECLARE @hash VARBINARY(64);
+SELECT @hash = HASHBYTES('SHA2_512', BulkColumn)
+FROM OPENROWSET(BULK '\\192.168.101.36\Files2\DLL\SqlClrCurl7.dll', SINGLE_BLOB) AS dll;
+
+IF @hash IS NULL
+    THROW 50000, 'Cannot read \\192.168.101.36\Files2\DLL\SqlClrCurl7.dll to compute its hash.', 1;
+
+IF NOT EXISTS (SELECT 1 FROM sys.trusted_assemblies WHERE hash = @hash)
+BEGIN
+    DECLARE @description NVARCHAR(4000) = N'SqlClrCurl ' + CONVERT(NVARCHAR(19), SYSDATETIME(), 120);
+    EXEC sys.sp_add_trusted_assembly @hash = @hash, @description = @description;
+END
+GO
+
 CREATE ASSEMBLY SqlClrCurl
-FROM '\\192.168.101.36\Files2\DLL\SqlClrCurl5.dll'
+FROM '\\192.168.101.36\Files2\DLL\SqlClrCurl7.dll'
 WITH PERMISSION_SET = UNSAFE ;
 GO
 
---DROP SCHEMA CURL;
---GO
---Create the schema where CURL modules will be placed.
-CREATE SCHEMA CURL;
+--Create the schema where CURL modules will be placed (only if it does not exist yet).
+IF SCHEMA_ID(N'CURL') IS NULL
+    EXEC(N'CREATE SCHEMA CURL');
 GO
 
 --Create the function/procedure
@@ -80,6 +105,21 @@ GO
 
 CREATE PROCEDURE CURL.XPOSTREX(@H NVARCHAR(MAX), @d NVARCHAR(MAX), @url NVARCHAR(4000), @response NVARCHAR(MAX) out, @statusCode int out, @statusDescription NVARCHAR(MAX) out)
 AS EXTERNAL NAME SqlClrCurl.Curl.PostREx;
+GO
+
+-- POST without forcing UTF-8: the body is sent in the server's ANSI code page.
+CREATE PROCEDURE CURL.XPOSTNOCODING(@H NVARCHAR(MAX), @d NVARCHAR(MAX), @url NVARCHAR(4000), @response NVARCHAR(MAX) out)
+AS EXTERNAL NAME SqlClrCurl.Curl.PostNoCoding;
+GO
+
+-- POST with up to 3 attempts, 50 ms apart; every error is printed as a message.
+CREATE PROCEDURE CURL.XPOSTWITHRETRY(@H NVARCHAR(MAX), @d NVARCHAR(MAX), @url NVARCHAR(4000))
+AS EXTERNAL NAME SqlClrCurl.Curl.PostWithRetry;
+GO
+
+-- Same as XPOSTWITHRETRY, plus the response body in @response ('' if all attempts failed).
+CREATE PROCEDURE CURL.XPOSTWITHRETRYEX(@H NVARCHAR(MAX), @d NVARCHAR(MAX), @url NVARCHAR(4000), @response NVARCHAR(MAX) out)
+AS EXTERNAL NAME SqlClrCurl.Curl.PostWithRetryEx;
 GO
 
 CREATE PROCEDURE CURL.XPUTEX(@H NVARCHAR(MAX), @d NVARCHAR(MAX), @url NVARCHAR(4000), @response NVARCHAR(MAX) out)

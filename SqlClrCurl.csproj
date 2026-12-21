@@ -8,7 +8,7 @@
     <OutputType>Library</OutputType>
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <RootNamespace>SqlClr</RootNamespace>
-    <AssemblyName>SqlClrCurl</AssemblyName>
+    <AssemblyName>SqlClrCurl7</AssemblyName>
     <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <TargetFrameworkProfile />
@@ -58,19 +58,8 @@
     <None Include="README.md" />
   </ItemGroup>
   <ItemGroup>
-    <Service Include="{508349B6-6B84-4DF5-91F0-309BEEBAD82D}" />
-  </ItemGroup>
-  <ItemGroup>
     <Content Include=".gitignore" />
-    <Content Include="SqlClrCurl.sql">
-      <AutoGen>True</AutoGen>
-      <DesignTime>True</DesignTime>
-      <DependentUpon>SqlClrCurl.tt</DependentUpon>
-    </Content>
-    <Content Include="SqlClrCurl.tt">
-      <Generator>TextTemplatingFileGenerator</Generator>
-      <LastGenOutput>SqlClrCurl.sql</LastGenOutput>
-    </Content>
+    <Content Include="SqlClrCurl.sql" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
