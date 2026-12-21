@@ -3,6 +3,7 @@ using System;
 using System.Data.SqlTypes;
 using System.Net;
 using System.Net.Security;
+using System.Reflection;
 using System.Threading;
 using System.Security.Cryptography.X509Certificates;
 using System.IO;
@@ -25,6 +26,18 @@ public partial class Curl
     {
         ServicePointManager.ServerCertificateValidationCallback += ValidateRemoteCertificate;
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
+    }
+
+    /// <summary>
+    /// CURL.XVERSION(): which build is installed in this database,
+    /// e.g. "SqlClrCurl7 1.0.0.7".
+    /// </summary>
+    [SqlFunction(IsDeterministic = true)]
+    [return: SqlFacet(MaxSize = 200)]
+    public static SqlString Version()
+    {
+        AssemblyName name = typeof(Curl).Assembly.GetName();
+        return new SqlString(name.Name + " " + name.Version);
     }
 
     [SqlFunction]
